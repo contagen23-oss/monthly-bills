@@ -129,7 +129,7 @@ function valueOccursInMonth(entry, month) {
   return offset < Math.max(1, Math.floor(entry.durationMonths) || 1);
 }
 
-function occurrenceForValue(entry, month, doneMap) {
+function occurrenceForValue(entry, month, doneMap, skippedMap = {}) {
   const signedCents = entry.direction === 'in' ? entry.amountCents : -entry.amountCents;
   return {
     key: occurrenceKey(entry.id, month),
@@ -143,10 +143,11 @@ function occurrenceForValue(entry, month, doneMap) {
     signedCents,
     direction: entry.direction,
     done: Boolean(doneMap[occurrenceKey(entry.id, month)]),
+    skipped: Boolean(skippedMap[occurrenceKey(entry.id, month)]),
   };
 }
 
-function purchaseOccurrences(entry, doneMap) {
+function purchaseOccurrences(entry, doneMap, skippedMap = {}) {
   const count = purchaseInstallmentCount(entry);
   const amounts = splitInstallments(entry.totalCents, count);
   const firstMonth = billingStartMonth(entry.purchaseDate, entry.payment);
@@ -169,21 +170,26 @@ function purchaseOccurrences(entry, doneMap) {
       installmentIndex: index + 1,
       installmentCount: count,
       done: Boolean(doneMap[occurrenceKey(entry.id, month)]),
+      skipped: Boolean(skippedMap[occurrenceKey(entry.id, month)]),
     };
   });
 }
 
 export function occurrencesForMonth(state, month) {
   const doneMap = state.done || {};
+  const skippedMap = state.skipped || {};
   const occurrences = [];
   for (const entry of state.entries || []) {
     if (entry.kind === 'value') {
       if (valueOccursInMonth(entry, month)) {
-        occurrences.push(occurrenceForValue(entry, month, doneMap));
+        const occurrence = occurrenceForValue(entry, month, doneMap, skippedMap);
+        if (!occurrence.skipped) occurrences.push(occurrence);
       }
     } else if (entry.kind === 'purchase') {
-      for (const occurrence of purchaseOccurrences(entry, doneMap)) {
-        if (occurrence.month === month) occurrences.push(occurrence);
+      for (const occurrence of purchaseOccurrences(entry, doneMap, skippedMap)) {
+        if (occurrence.month === month && !occurrence.skipped) {
+          occurrences.push(occurrence);
+        }
       }
     }
   }
@@ -193,7 +199,7 @@ export function occurrencesForMonth(state, month) {
 }
 
 export function allPurchaseOccurrences(state, entry) {
-  return purchaseOccurrences(entry, state.done || {});
+  return purchaseOccurrences(entry, state.done || {}, state.skipped || {});
 }
 
 // Estatísticas encadeadas da janela: o saldo final de um mês é o
@@ -248,7 +254,7 @@ function entryEndedBefore(entry, month, state) {
     // mesmo depois de o mês sair da janela.
     if (entry.payment !== 'cash') {
       const hasPending = allPurchaseOccurrences(state, entry).some(
-        (item) => !item.done,
+        (item) => !item.done && !item.skipped,
       );
       if (hasPending) return false;
     }
@@ -266,6 +272,7 @@ export function processRollover(state, currentMonth = monthKeyFromDate()) {
     cards: [...(state.cards || [])],
     entries: [...(state.entries || [])],
     done: { ...(state.done || {}) },
+    skipped: { ...(state.skipped || {}) },
     carryoverCents: state.carryoverCents || 0,
     processedThroughMonth:
       state.processedThroughMonth || addMonths(currentMonth, -1),
@@ -287,11 +294,13 @@ export function processRollover(state, currentMonth = monthKeyFromDate()) {
     (entry) => !entryEndedBefore(entry, currentMonth, next),
   );
   const keptEntryIds = new Set(next.entries.map((entry) => entry.id));
-  next.done = Object.fromEntries(
-    Object.entries(next.done).filter(([key]) => {
-      const [entryId, doneMonth] = key.split('|');
-      return keptEntryIds.has(entryId) && compareMonths(doneMonth, currentMonth) >= 0;
-    }),
+  const keepOccurrenceMark = ([key]) => {
+    const [entryId, markMonth] = key.split('|');
+    return keptEntryIds.has(entryId) && compareMonths(markMonth, currentMonth) >= 0;
+  };
+  next.done = Object.fromEntries(Object.entries(next.done).filter(keepOccurrenceMark));
+  next.skipped = Object.fromEntries(
+    Object.entries(next.skipped).filter(keepOccurrenceMark),
   );
   return next;
 }
@@ -304,6 +313,7 @@ export function cardSummary(state, card, selectedMonth) {
     if (entry.kind !== 'purchase' || entry.payment === 'cash') continue;
     if (entry.cardId !== card.id) continue;
     for (const occurrence of allPurchaseOccurrences(state, entry)) {
+      if (occurrence.skipped) continue;
       if (!occurrence.done) usedCents += occurrence.amountCents;
       if (selectedMonth && occurrence.month === selectedMonth) {
         invoiceCents += occurrence.amountCents;
@@ -343,6 +353,7 @@ export function emptyState(currentMonth = monthKeyFromDate()) {
     cards: [],
     entries: [],
     done: {},
+    skipped: {},
     carryoverCents: 0,
     processedThroughMonth: addMonths(currentMonth, -1),
   };

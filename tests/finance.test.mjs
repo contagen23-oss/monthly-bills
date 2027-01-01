@@ -114,6 +114,48 @@ test('limite usado e restante por cartão e no total', () => {
   assert.equal(after.remainingCents, 750000);
 });
 
+test('excluir uma parcela apaga só aquele mês, sem apagar a compra', () => {
+  const state = emptyState('2027-01');
+  state.cards.push({ id: 'a', name: 'Cartão A', limitCents: 500000 });
+  state.entries.push({
+    id: 'p1',
+    kind: 'purchase',
+    name: 'Compra de exemplo',
+    totalCents: 60000,
+    purchaseDate: '2027-01-10',
+    payment: 'credit_installments',
+    cardId: 'a',
+    installments: 6,
+  });
+  // Parcelas: fev, mar, abr, mai, jun, jul. Apaga só a de março.
+  state.skipped['p1|2027-03'] = true;
+  assert.equal(occurrencesForMonth(state, '2027-02').length, 1);
+  assert.equal(occurrencesForMonth(state, '2027-03').length, 0);
+  assert.equal(occurrencesForMonth(state, '2027-04').length, 1);
+  assert.equal(occurrencesForMonth(state, '2027-07').length, 1);
+  const totals = cardsTotals(state, '2027-03');
+  assert.equal(totals.usedCents, 50000);
+  assert.equal(totals.invoiceCents, 0);
+});
+
+test('excluir um mês de valor fixo apaga só aquele mês', () => {
+  const state = emptyState('2027-01');
+  state.entries.push({
+    id: 'aluguel',
+    kind: 'value',
+    name: 'Aluguel',
+    direction: 'out',
+    amountCents: 150000,
+    day: 10,
+    startMonth: '2027-01',
+    recurrence: 'fixed',
+  });
+  state.skipped['aluguel|2027-02'] = true;
+  assert.equal(occurrencesForMonth(state, '2027-01').length, 1);
+  assert.equal(occurrencesForMonth(state, '2027-02').length, 0);
+  assert.equal(occurrencesForMonth(state, '2027-03').length, 1);
+});
+
 test('parse de valores em reais', () => {
   assert.equal(parseMoneyToCents('600'), 60000);
   assert.equal(parseMoneyToCents('1.234,56'), 123456);

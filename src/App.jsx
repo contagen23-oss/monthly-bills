@@ -90,7 +90,7 @@ function Field({ label, children, hint }) {
   );
 }
 
-function ValueForm({ initial, defaultMonth, onSave, onClose }) {
+function ValueForm({ initial, defaultMonth, onSave, onClose, onDelete }) {
   const [form, setForm] = useState(() =>
     initial
       ? {
@@ -215,7 +215,21 @@ function ValueForm({ initial, defaultMonth, onSave, onClose }) {
           />
         </Field>
       ) : null}
-      {initial ? <p className="form-note">Editar altera este valor em todos os meses em que ele aparece.</p> : null}
+      {initial ? (
+        <>
+          <p className="form-note">
+            Editar altera este valor em todos os meses em que ele aparece. Para apagar só um mês,
+            use o × daquele mês na lista.
+          </p>
+          <button
+            type="button"
+            className="button ghost danger-text"
+            onClick={() => onDelete(initial)}
+          >
+            Excluir este valor de todos os meses
+          </button>
+        </>
+      ) : null}
       {error ? <p className="error">{error}</p> : null}
       <div className="form-actions">
         <button type="button" className="button ghost" onClick={onClose}>
@@ -229,7 +243,7 @@ function ValueForm({ initial, defaultMonth, onSave, onClose }) {
   );
 }
 
-function PurchaseForm({ initial, cards, onSave, onClose, onCreateCard }) {
+function PurchaseForm({ initial, cards, onSave, onClose, onCreateCard, onDelete }) {
   const [form, setForm] = useState(() =>
     initial
       ? {
@@ -389,7 +403,21 @@ function PurchaseForm({ initial, cards, onSave, onClose, onCreateCard }) {
           )}
         </div>
       ) : null}
-      {initial ? <p className="form-note">Editar recalcula todas as parcelas desta compra.</p> : null}
+      {initial ? (
+        <>
+          <p className="form-note">
+            Editar recalcula todas as parcelas desta compra. Para apagar só uma parcela, use o ×
+            daquele mês na lista.
+          </p>
+          <button
+            type="button"
+            className="button ghost danger-text"
+            onClick={() => onDelete(initial)}
+          >
+            Excluir esta compra inteira
+          </button>
+        </>
+      ) : null}
       {error ? <p className="error">{error}</p> : null}
       <div className="form-actions">
         <button type="button" className="button ghost" onClick={onClose}>
@@ -537,9 +565,42 @@ export default function App() {
       ...current,
       entries: current.entries.filter((item) => item.id !== entry.id),
       done: Object.fromEntries(
-        Object.entries(current.done).filter(([key]) => !key.startsWith(`${entry.id}|`)),
+        Object.entries(current.done || {}).filter(
+          ([key]) => !key.startsWith(`${entry.id}|`),
+        ),
+      ),
+      skipped: Object.fromEntries(
+        Object.entries(current.skipped || {}).filter(
+          ([key]) => !key.startsWith(`${entry.id}|`),
+        ),
       ),
     }));
+    setModal(null);
+  }
+
+  // Apaga só a ocorrência daquele mês (ex.: uma parcela específica),
+  // sem tocar nas outras parcelas/meses do mesmo lançamento.
+  function deleteOccurrence(occurrence) {
+    const label =
+      occurrence.kind === 'purchase' && occurrence.installmentCount > 1
+        ? `a parcela ${occurrence.installmentIndex}/${occurrence.installmentCount} de “${occurrence.name}”`
+        : `“${occurrence.name}”`;
+    if (
+      !window.confirm(
+        `Excluir só ${label} em ${monthLabel(occurrence.month)}? Os outros meses continuam.`,
+      )
+    ) {
+      return;
+    }
+    setState((current) => {
+      const done = { ...(current.done || {}) };
+      delete done[occurrence.key];
+      return {
+        ...current,
+        done,
+        skipped: { ...(current.skipped || {}), [occurrence.key]: true },
+      };
+    });
   }
 
   function deleteCard(card) {
@@ -862,8 +923,9 @@ export default function App() {
                         <button
                           type="button"
                           className="icon-button small"
-                          aria-label={`Excluir ${occurrence.name}`}
-                          onClick={() => deleteEntry(occurrence.entry)}
+                          aria-label={`Excluir só ${occurrence.name} deste mês`}
+                          title="Excluir só deste mês"
+                          onClick={() => deleteOccurrence(occurrence)}
                         >
                           ×
                         </button>
@@ -1024,6 +1086,7 @@ export default function App() {
             defaultMonth={selectedMonth}
             onSave={upsertEntry}
             onClose={() => setModal(null)}
+            onDelete={deleteEntry}
           />
         </Modal>
       ) : null}
@@ -1035,6 +1098,7 @@ export default function App() {
             onSave={upsertEntry}
             onClose={() => setModal(null)}
             onCreateCard={() => setModal({ type: 'card', returnToPurchase: true })}
+            onDelete={deleteEntry}
           />
         </Modal>
       ) : null}
