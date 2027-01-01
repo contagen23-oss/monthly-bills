@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   addMonths,
+  allPurchaseOccurrences,
   billingStartMonth,
   cardsTotals,
   centsToInput,
@@ -989,6 +990,19 @@ export default function App() {
             ) : (
               <section className="cards-grid">
                 {cardTotals.summaries.map((summary) => {
+                  const cardPurchases = state.entries.filter(
+                    (entry) =>
+                      entry.kind === 'purchase' &&
+                      entry.payment !== 'cash' &&
+                      entry.cardId === summary.card.id,
+                  );
+                  const invoiceItems = cardPurchases
+                    .flatMap((entry) => allPurchaseOccurrences(state, entry))
+                    .filter(
+                      (occurrence) =>
+                        occurrence.month === selectedMonth && !occurrence.skipped,
+                    )
+                    .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name, 'pt-BR'));
                   const percent =
                     summary.limitCents > 0
                       ? Math.min(100, Math.max(0, (summary.usedCents / summary.limitCents) * 100))
@@ -1025,6 +1039,88 @@ export default function App() {
                             ? ` · pendente ${formatMoney(summary.invoicePendingCents)}`
                             : ''}
                         </p>
+
+                        <div className="invoice-list">
+                          <h3>Fatura de {monthLabel(selectedMonth)}</h3>
+                          {invoiceItems.length === 0 ? (
+                            <p className="invoice-empty">Nenhum lançamento nesta fatura.</p>
+                          ) : (
+                            invoiceItems.map((occurrence) => (
+                              <div key={occurrence.key} className="invoice-row">
+                                <div>
+                                  <strong>{occurrence.name}</strong>
+                                  <span>
+                                    {occurrence.installmentCount > 1
+                                      ? `Parcela ${occurrence.installmentIndex}/${occurrence.installmentCount} · `
+                                      : ''}
+                                    {occurrence.done ? 'feito' : 'pendente'}
+                                  </span>
+                                </div>
+                                <strong>{formatMoney(occurrence.amountCents)}</strong>
+                                <button
+                                  type="button"
+                                  className="icon-button small"
+                                  aria-label={`Excluir só ${occurrence.name} desta fatura`}
+                                  title="Excluir só esta parcela"
+                                  onClick={() => deleteOccurrence(occurrence)}
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <div className="invoice-list">
+                          <h3>Compras neste cartão</h3>
+                          {cardPurchases.length === 0 ? (
+                            <p className="invoice-empty">Nenhuma compra neste cartão.</p>
+                          ) : (
+                            cardPurchases.map((entry) => {
+                              const occurrences = allPurchaseOccurrences(state, entry).filter(
+                                (occurrence) => !occurrence.skipped,
+                              );
+                              const pendingCents = occurrences
+                                .filter((occurrence) => !occurrence.done)
+                                .reduce((sum, occurrence) => sum + occurrence.amountCents, 0);
+                              const lastMonth = occurrences.length
+                                ? occurrences[occurrences.length - 1].month
+                                : null;
+                              return (
+                                <div key={entry.id} className="card-purchase-row">
+                                  <div>
+                                    <strong>{entry.name}</strong>
+                                    <span>
+                                      {formatMoney(entry.totalCents)}
+                                      {entry.payment === 'credit_installments'
+                                        ? ` em ${entry.installments}x`
+                                        : ' no crédito à vista'}
+                                      {lastMonth ? ` · até ${monthShortLabel(lastMonth)}` : ''}
+                                      {` · pendente ${formatMoney(pendingCents)}`}
+                                    </span>
+                                  </div>
+                                  <div className="card-purchase-actions">
+                                    <button
+                                      type="button"
+                                      className="button small ghost"
+                                      onClick={() => setModal({ type: 'purchase', entry })}
+                                    >
+                                      Editar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="button small ghost danger-text"
+                                      onClick={() => deleteEntry(entry)}
+                                    >
+                                      Excluir inteira
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+
                         <div className="card-actions">
                           <button
                             type="button"

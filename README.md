@@ -15,6 +15,7 @@ Aplicação web em React para controlar contas mensais, compras e cartões de cr
 - Compras futuras podem ser cadastradas com a data pretendida.
 - Em todos os cartões, compra no crédito depois do dia 1 cai na fatura do mês seguinte.
 - A seção de cartões calcula limite usado e restante de cada cartão e do total.
+- Na seção de cartões, cada cartão mostra sua fatura do mês selecionado (com exclusão de uma parcela específica) e a lista de compras do cartão (com edição e exclusão da compra inteira).
 - Qualquer valor ou compra pode ser marcado como feito, editado ou excluído.
 - Excluir uma ocorrência gerada (ex.: uma parcela específica) apaga só aquele mês, sem apagar as outras parcelas/meses. Excluir o lançamento inteiro é uma ação separada, dentro da edição.
 - Cada mês mostra sua estatística: saldo anterior, entradas, saídas, resultado, saldo final, feito e pendente.
